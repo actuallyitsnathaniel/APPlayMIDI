@@ -2,3 +2,15 @@
 qlMIDI/.DS_Store
 APPlayMIDI/.DS_Store
 .DS_Store
+
+# Build output
+*.app
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+*.o
+*.d
+
+# Test MIDI files
+*.mid
+*.midi

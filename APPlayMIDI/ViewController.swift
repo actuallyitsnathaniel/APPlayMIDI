@@ -1,130 +1,201 @@
 import Cocoa
 import AVFoundation
-import AVKit
-import QuickLook
 
 class ViewController: NSViewController {
-    var document: Document? {
-        return self.view.window?.windowController?.document as? Document
+
+    private let document: Document
+
+    init(document: Document) {
+        self.document = document
+        super.init(nibName: nil, bundle: nil)
     }
-    
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
     var viewMIDIPlayer: AVMIDIPlayer? {
-        return document?.theMIDIPlayer
+        return document.theMIDIPlayer
     }
-    
-    var myTimer: Timer?
-    
-    @IBOutlet var currentTimeField: NSTextField!
-    @IBOutlet var theSlider: NSSlider!
-    @IBOutlet var endTimeField: NSTextField!
-    @IBOutlet weak var playButton: NSButton!
-    @IBOutlet weak var loopCheckbox: NSButton!  // Outlet for the loop checkbox
-    
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        
-        currentTimeField.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        endTimeField.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+
+    private var myTimer: Timer?
+
+    // MARK: - UI Elements
+
+    private let currentTimeField = NSTextField(labelWithString: "00:00:00")
+    private let endTimeField     = NSTextField(labelWithString: "00:00:00")
+    private let theSlider        = NSSlider()
+    private let playButton       = NSButton()
+    private let rewindButton     = NSButton()
+    private let loopCheckbox     = NSButton(checkboxWithTitle: "Loop", target: nil, action: nil)
+
+    // MARK: - View Lifecycle
+
+    override func loadView() {
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 100))
+        view.wantsLayer = true
+        setupControls()
+        setupLayout()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        guard let midiPlayer = viewMIDIPlayer else {
-            print("Error: MIDI Player is not available")
-            return
+        guard let midiPlayer = viewMIDIPlayer else { return }
+
+        // Update window title with filename
+        if let url = document.fileURL {
+            view.window?.title = url.lastPathComponent
+            view.window?.representedURL = url
         }
-        
+
         theSlider.maxValue = midiPlayer.duration
         midiPlayer.prepareToPlay()
-        
-        let time = midiPlayer.duration
-        let timeString = formattedTimeString(time)
-        endTimeField.stringValue = timeString
-        
-        myTimer = Timer.scheduledTimer(timeInterval: 0.1, target: self, selector: #selector(updateDisplay), userInfo: nil, repeats: true)
+        endTimeField.stringValue = formattedTimeString(midiPlayer.duration)
+
+        myTimer = Timer.scheduledTimer(timeInterval: 0.1, target: self,
+                                       selector: #selector(updateDisplay),
+                                       userInfo: nil, repeats: true)
     }
-    
-    @IBAction func playSwitch(_ sender: NSButton) {
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        document.theMIDIPlayer = nil
+        myTimer?.invalidate()
+        myTimer = nil
+    }
+
+    // MARK: - Controls Setup
+
+    private func setupControls() {
+        let monoFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        currentTimeField.font = monoFont
+        endTimeField.font     = monoFont
+        currentTimeField.alignment = .center
+        endTimeField.alignment     = .center
+
+        theSlider.sliderType      = .linear
+        theSlider.minValue        = 0
+        theSlider.isContinuous    = false
+        theSlider.target          = self
+        theSlider.action          = #selector(moveSlider(_:))
+
+        playButton.bezelStyle     = .rounded
+        playButton.setButtonType(.toggle)
+        playButton.image          = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Play")
+        playButton.alternateImage = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: "Pause")
+        playButton.imageScaling   = .scaleProportionallyDown
+        playButton.target         = self
+        playButton.action         = #selector(playSwitch(_:))
+
+        rewindButton.bezelStyle   = .rounded
+        rewindButton.image        = NSImage(systemSymbolName: "backward.end.fill", accessibilityDescription: "Rewind")
+        rewindButton.imageScaling = .scaleProportionallyDown
+        rewindButton.target       = self
+        rewindButton.action       = #selector(backToStart(_:))
+
+        loopCheckbox.target = self
+        loopCheckbox.action = #selector(loopToggled(_:))
+    }
+
+    private func setupLayout() {
+        let controls: [NSView] = [currentTimeField, theSlider, endTimeField,
+                                   playButton, rewindButton, loopCheckbox]
+        controls.forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview($0)
+        }
+
+        let pad: CGFloat = 12
+        NSLayoutConstraint.activate([
+            // Slider row (top)
+            currentTimeField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: pad),
+            currentTimeField.topAnchor.constraint(equalTo: view.topAnchor, constant: pad),
+            currentTimeField.widthAnchor.constraint(equalToConstant: 72),
+
+            theSlider.leadingAnchor.constraint(equalTo: currentTimeField.trailingAnchor, constant: 8),
+            theSlider.centerYAnchor.constraint(equalTo: currentTimeField.centerYAnchor),
+            theSlider.trailingAnchor.constraint(equalTo: endTimeField.leadingAnchor, constant: -8),
+
+            endTimeField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -pad),
+            endTimeField.centerYAnchor.constraint(equalTo: currentTimeField.centerYAnchor),
+            endTimeField.widthAnchor.constraint(equalToConstant: 72),
+
+            // Button row (bottom)
+            playButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: pad),
+            playButton.topAnchor.constraint(equalTo: currentTimeField.bottomAnchor, constant: 10),
+            playButton.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -pad),
+            playButton.widthAnchor.constraint(equalToConstant: 44),
+
+            rewindButton.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: 8),
+            rewindButton.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
+            rewindButton.widthAnchor.constraint(equalToConstant: 44),
+
+            loopCheckbox.leadingAnchor.constraint(equalTo: rewindButton.trailingAnchor, constant: 16),
+            loopCheckbox.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
+        ])
+    }
+
+    // MARK: - Actions
+
+    @objc private func playSwitch(_ sender: NSButton) {
         guard let midiPlayer = viewMIDIPlayer else { return }
-        
         if midiPlayer.isPlaying {
             midiPlayer.stop()
         } else {
-            midiPlayer.play {
-                self.completed()
-            }
+            midiPlayer.play { [weak self] in self?.completed() }
         }
     }
-    
-    @IBAction func moveSlider(_ sender: Any) {
+
+    @objc private func moveSlider(_ sender: Any) {
         guard let midiPlayer = viewMIDIPlayer else { return }
-        
         midiPlayer.stop()
         midiPlayer.currentPosition = theSlider.doubleValue
         updateDisplay()
         playButton.state = .on
         midiPlayer.prepareToPlay()
-        midiPlayer.play {
-            self.completed()
-        }
+        midiPlayer.play { [weak self] in self?.completed() }
     }
-    
-    @IBAction func backToStart(_ sender: Any) {
+
+    @objc private func backToStart(_ sender: Any) {
         guard let midiPlayer = viewMIDIPlayer else { return }
-        
         midiPlayer.stop()
         midiPlayer.currentPosition = 0
         playButton.state = .on
         midiPlayer.prepareToPlay()
-        midiPlayer.play {
-            self.completed()
-        }
+        midiPlayer.play { [weak self] in self?.completed() }
     }
-    
-    func completed() {
-        if let midiPlayer = viewMIDIPlayer {
-            if midiPlayer.currentPosition >= (midiPlayer.duration - 1) {
-                if self.loopCheckbox.state == .on {
-                    midiPlayer.currentPosition = 0
-                    midiPlayer.prepareToPlay()
-                    midiPlayer.play {
-                        self.completed()
-                    }
-                } else {
-                    self.playButton.state = .off
-                }
+
+    @objc private func loopToggled(_ sender: Any) {}
+
+    private func completed() {
+        guard let midiPlayer = viewMIDIPlayer else { return }
+        if midiPlayer.currentPosition >= (midiPlayer.duration - 1) {
+            if loopCheckbox.state == .on {
+                midiPlayer.currentPosition = 0
+                midiPlayer.prepareToPlay()
+                midiPlayer.play { [weak self] in self?.completed() }
             } else {
-                self.playButton.state = .off
+                playButton.state = .off
             }
+        } else {
+            playButton.state = .off
         }
     }
-    
+
     @objc func updateDisplay() {
         guard let midiPlayer = viewMIDIPlayer else { return }
-        
         if midiPlayer.currentPosition <= midiPlayer.duration {
             theSlider.doubleValue = midiPlayer.currentPosition
-            let timeString = formattedTimeString(midiPlayer.currentPosition)
-            currentTimeField.stringValue = timeString
+            currentTimeField.stringValue = formattedTimeString(midiPlayer.currentPosition)
         }
-    }
-    
-    override func viewDidDisappear() {
-        super.viewDidDisappear()
-        document?.theMIDIPlayer = nil
-        myTimer?.invalidate()
     }
 
-    override var representedObject: Any? {
-        didSet {
-            // Update the view, if already loaded.
-        }
-    }
+    // MARK: - Helpers
 
     private func formattedTimeString(_ time: TimeInterval) -> String {
-        let hours = Int(floor(time / 3600))
-        let minutes = Int(floor((time.truncatingRemainder(dividingBy: 3600)) / 60))
-        let seconds = Int(time) % 60
-        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+        let h = Int(floor(time / 3600))
+        let m = Int(floor(time.truncatingRemainder(dividingBy: 3600) / 60))
+        let s = Int(time) % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
     }
 }

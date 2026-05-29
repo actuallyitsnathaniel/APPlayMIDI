@@ -1,16 +1,6 @@
-//
-//  Document.swift
-//  APPlayMIDI
-//
-//  Created by Ben on 20/08/2019.
-//  Copyright © 2019 Ben. All rights reserved.
-//
-
 import Cocoa
 import AVFoundation
-import AppKit
 
-// Create a PasteboardType for MIDI data
 extension NSPasteboard.PasteboardType {
     static let typeMidi = NSPasteboard.PasteboardType(rawValue: "public.midi-audio")
 }
@@ -23,33 +13,23 @@ class Document: NSDocument {
         super.init()
     }
 
-    override class var autosavesInPlace: Bool {
-        return false
-    }
+    override class var autosavesInPlace: Bool { false }
 
     override func makeWindowControllers() {
-        // Returns the Storyboard that contains your Document window.
-        let storyboard = NSStoryboard(name: NSStoryboard.Name("Main"), bundle: nil)
-        let windowController = storyboard.instantiateController(withIdentifier: NSStoryboard.SceneIdentifier("Document Window Controller")) as! NSWindowController
-        self.addWindowController(windowController)
-        windowController.shouldCascadeWindows = true
-    }
-    
-    @IBAction func copy(_: Any)  {
-      let pboard = NSPasteboard.general
-        pboard.clearContents()
-        pboard.setData(myData, forType: .typeMidi)
+        let wc = WindowController(document: self)
+        addWindowController(wc)
+        wc.showWindow(self)
     }
 
- //   override func data(ofType typeName: String) throws -> Data {
-  //      throw NSError(domain: NSOSStatusErrorDomain, code: unimpErr, userInfo: nil)
- //   }
-    
-    override func read(from data: Data, ofType typeName: String) throws {
-        self.theMIDIPlayer = try AVMIDIPlayer.init(data: data, soundBankURL: nil)
-        self.myData = data
-        if self.theMIDIPlayer == nil {
-             throw NSError(domain: NSOSStatusErrorDomain, code: unimpErr, userInfo: nil)
+    @IBAction func copy(_: Any) {
+        guard let data = myData else { return }
+        let pboard = NSPasteboard.general
+        pboard.clearContents()
+        pboard.setData(data, forType: .typeMidi)
     }
+
+    override func read(from data: Data, ofType typeName: String) throws {
+        theMIDIPlayer = try AVMIDIPlayer(data: data, soundBankURL: nil)
+        myData = data
     }
 }

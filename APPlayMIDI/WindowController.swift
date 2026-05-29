@@ -1,24 +1,30 @@
-//
-//  WindowController.swift
-//  APPlayMIDI
-//
-//  Created by Ben Byram-Wigfield on 22/10/2019.
-//  Copyright © 2019 Ben. All rights reserved.
-//
-
 import Cocoa
 
 class WindowController: NSWindowController {
 
-    required init?(coder: NSCoder) {
-      super.init(coder: coder)
-      shouldCascadeWindows = true
-    }
-    
-    override func windowDidLoad() {
-        super.windowDidLoad()
-    
-        // Implement this method to handle any initialization after your window controller's window has been loaded from its nib file.
+    convenience init(document: Document) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 120),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "APPlayMIDI"
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.contentMinSize = NSSize(width: 380, height: 100)
+
+        // Wire the ViewController to the document before the window is shown
+        // so viewDidAppear can immediately access the MIDI player.
+        let viewController = ViewController(document: document)
+        window.contentViewController = viewController
+
+        self.init(window: window)
+        shouldCascadeWindows = true
+        self.document = document
     }
 
+    override func windowDidLoad() {
+        super.windowDidLoad()
+    }
 }
