@@ -13,9 +13,9 @@ class WindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.center()
         window.contentMinSize = NSSize(width: 380, height: 100)
+        window.collectionBehavior = [.fullScreenPrimary, .managed]
+        window.setFrameAutosaveName("APPlayMIDIMainWindow")
 
-        // Wire the ViewController to the document before the window is shown
-        // so viewDidAppear can immediately access the MIDI player.
         let viewController = ViewController(document: document)
         window.contentViewController = viewController
 

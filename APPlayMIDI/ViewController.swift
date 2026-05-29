@@ -19,6 +19,7 @@ class ViewController: NSViewController {
     }
 
     private var myTimer: Timer?
+    private var playGeneration = 0
 
     // MARK: - UI Elements
 
@@ -42,7 +43,6 @@ class ViewController: NSViewController {
         super.viewDidAppear()
         guard let midiPlayer = viewMIDIPlayer else { return }
 
-        // Update window title with filename
         if let url = document.fileURL {
             view.window?.title = url.lastPathComponent
             view.window?.representedURL = url
@@ -55,6 +55,8 @@ class ViewController: NSViewController {
         myTimer = Timer.scheduledTimer(timeInterval: 0.1, target: self,
                                        selector: #selector(updateDisplay),
                                        userInfo: nil, repeats: true)
+
+        view.window?.makeFirstResponder(view)
     }
 
     override func viewDidDisappear() {
@@ -62,6 +64,19 @@ class ViewController: NSViewController {
         document.theMIDIPlayer = nil
         myTimer?.invalidate()
         myTimer = nil
+    }
+
+    // MARK: - First Responder
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 49: // Space
+            playSwitch(playButton)
+        default:
+            super.keyDown(with: event)
+        }
     }
 
     // MARK: - Controls Setup
@@ -73,11 +88,11 @@ class ViewController: NSViewController {
         currentTimeField.alignment = .center
         endTimeField.alignment     = .center
 
-        theSlider.sliderType      = .linear
-        theSlider.minValue        = 0
-        theSlider.isContinuous    = false
-        theSlider.target          = self
-        theSlider.action          = #selector(moveSlider(_:))
+        theSlider.sliderType   = .linear
+        theSlider.minValue     = 0
+        theSlider.isContinuous = false
+        theSlider.target       = self
+        theSlider.action       = #selector(moveSlider(_:))
 
         playButton.bezelStyle     = .rounded
         playButton.setButtonType(.toggle)
@@ -86,15 +101,18 @@ class ViewController: NSViewController {
         playButton.imageScaling   = .scaleProportionallyDown
         playButton.target         = self
         playButton.action         = #selector(playSwitch(_:))
+        playButton.setAccessibilityLabel("Play / Pause")
 
         rewindButton.bezelStyle   = .rounded
         rewindButton.image        = NSImage(systemSymbolName: "backward.end.fill", accessibilityDescription: "Rewind")
         rewindButton.imageScaling = .scaleProportionallyDown
         rewindButton.target       = self
         rewindButton.action       = #selector(backToStart(_:))
+        rewindButton.setAccessibilityLabel("Rewind to Start")
 
         loopCheckbox.target = self
         loopCheckbox.action = #selector(loopToggled(_:))
+        loopCheckbox.setAccessibilityLabel("Loop")
     }
 
     private func setupLayout() {
@@ -107,7 +125,7 @@ class ViewController: NSViewController {
 
         let pad: CGFloat = 12
         NSLayoutConstraint.activate([
-            // Slider row (top)
+            // Slider row
             currentTimeField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: pad),
             currentTimeField.topAnchor.constraint(equalTo: view.topAnchor, constant: pad),
             currentTimeField.widthAnchor.constraint(equalToConstant: 72),
@@ -120,7 +138,7 @@ class ViewController: NSViewController {
             endTimeField.centerYAnchor.constraint(equalTo: currentTimeField.centerYAnchor),
             endTimeField.widthAnchor.constraint(equalToConstant: 72),
 
-            // Button row (bottom)
+            // Button row
             playButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: pad),
             playButton.topAnchor.constraint(equalTo: currentTimeField.bottomAnchor, constant: 10),
             playButton.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -pad),
@@ -137,12 +155,13 @@ class ViewController: NSViewController {
 
     // MARK: - Actions
 
-    @objc private func playSwitch(_ sender: NSButton) {
+    @objc func playSwitch(_ sender: Any) {
         guard let midiPlayer = viewMIDIPlayer else { return }
         if midiPlayer.isPlaying {
             midiPlayer.stop()
+            playButton.state = .off
         } else {
-            midiPlayer.play { [weak self] in self?.completed() }
+            startPlaying(midiPlayer)
         }
     }
 
@@ -151,34 +170,43 @@ class ViewController: NSViewController {
         midiPlayer.stop()
         midiPlayer.currentPosition = theSlider.doubleValue
         updateDisplay()
-        playButton.state = .on
         midiPlayer.prepareToPlay()
-        midiPlayer.play { [weak self] in self?.completed() }
+        startPlaying(midiPlayer)
     }
 
     @objc private func backToStart(_ sender: Any) {
         guard let midiPlayer = viewMIDIPlayer else { return }
         midiPlayer.stop()
         midiPlayer.currentPosition = 0
-        playButton.state = .on
         midiPlayer.prepareToPlay()
-        midiPlayer.play { [weak self] in self?.completed() }
+        startPlaying(midiPlayer)
+    }
+
+    private func startPlaying(_ midiPlayer: AVMIDIPlayer) {
+        playGeneration &+= 1
+        let generation = playGeneration
+        playButton.state = .on
+        midiPlayer.play { [weak self] in
+            self?.completed(generation: generation)
+        }
     }
 
     @objc private func loopToggled(_ sender: Any) {}
 
-    private func completed() {
-        guard let midiPlayer = viewMIDIPlayer else { return }
-        if midiPlayer.currentPosition >= (midiPlayer.duration - 1) {
-            if loopCheckbox.state == .on {
+    private func completed(generation: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // Ignore stale callbacks from before the last scrub or restart
+            guard generation == self.playGeneration else { return }
+            guard let midiPlayer = self.viewMIDIPlayer else { return }
+            if midiPlayer.currentPosition >= (midiPlayer.duration - 1),
+               self.loopCheckbox.state == .on {
                 midiPlayer.currentPosition = 0
                 midiPlayer.prepareToPlay()
-                midiPlayer.play { [weak self] in self?.completed() }
+                self.startPlaying(midiPlayer)
             } else {
-                playButton.state = .off
+                self.playButton.state = .off
             }
-        } else {
-            playButton.state = .off
         }
     }
 

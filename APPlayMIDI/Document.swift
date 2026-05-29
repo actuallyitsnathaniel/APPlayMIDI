@@ -21,7 +21,7 @@ class Document: NSDocument {
         wc.showWindow(self)
     }
 
-    @IBAction func copy(_: Any) {
+    @objc func copy(_: Any) {
         guard let data = myData else { return }
         let pboard = NSPasteboard.general
         pboard.clearContents()
